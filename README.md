@@ -6,6 +6,33 @@ A zero-dependency Python CLI and skill kit for coordinating multiple AI coding a
 
 Instead of running a custom orchestration server or agent-to-agent RPC layer, `llm-kaneki-meeting` uses a strict file-based state machine (`collab_watch.py`) and each coding agent's built-in background command notification to run multi-turn design reviews and architecture meetings across different models and vendors.
 
+## Why Use This? (Pros, Bonus Benefits & Trade-offs)
+
+In short: this skill is overkill for quick edits or simple questions, and shines when you want multiple local/cloud AI agents to stress-test an architecture decision or code review before writing code.
+
+### Clear Advantages
+
+- **Mix different AI agents with zero server setup**: Connect Antigravity (Gemini), Claude Code, Codex, and local LLMs (Strata/Qwen, etc.) using only the Python standard library and one shared Markdown file—no orchestrator server or custom API glue.
+- **Catch blind spots before implementation**: Giving different models different primary sources (implementation code, design docs, local runtime constraints) surfaces contract mismatches and edge-case bugs early.
+- **Protocol-enforced guardrails**: Single-writer turn order, two-layer locking + CAS, `--print-delta` reads, line-leading `[Blocker]` approval resets, `max_rounds` escalation, and fail-closed stop-on-error contracts prevent common multi-agent loops and corruption.
+- **Drop-in installation**: Copy `skills/llm-kaneki-meeting/` into your skills folder and run—zero third-party dependencies across Windows (including CP932), macOS, and Linux.
+
+### Bonus Benefits
+
+- **Built-in decision log**: Every round preserves rejected options, empirical checks, and edge cases, making the board reusable as an ADR, dev log, or reference artifact.
+- **Human-in-the-loop at high leverage points**: Agents handle round-to-round handoffs autonomously while you only step in to inject constraints (e.g., non-UTF-8 Windows behavior or cloud-drive limits).
+- **Easy second opinions**: You can add a new agent mid-meeting or reopen a board under new constraints for an independent audit of the final plan.
+- **Complementary cloud + local roles**: Frontier cloud models catch subtle code/contract bugs while local LLMs surface real-world local issues (search noise, BOMs, sync locks).
+
+### Trade-offs & Limitations
+
+- **Serial execution takes time**: 3–4 agents over 4–5 rounds typically take 15–45 minutes. Not suited for small, fast tasks.
+- **Higher total token usage**: `--print-delta` cuts board re-reads sharply, but each agent still maintains its own session history and tool outputs, so total token spend scales with participant count.
+- **Initial setup friction**: Launching multiple agent sessions and approving background commands is not a one-click experience.
+- **Physical limits of guards and locks**: `board_only_guard.py` only intercepts Edit/Write-family hooks (not Bash redirections), and cloud-synced folders cannot guarantee cross-machine locks (single-machine board assumption).
+- **Strict stop-on-error halts on minor mistakes**: By design, errors stop immediately instead of letting an agent improvise a workaround, so weaker models making CLI argument mistakes will pause for human input.
+- **Facilitator summary updates still edit the board directly**: Normal turns and approvals use `--body-file` without touching the board directly, but updating the top `Open Blockers` / `Agreements` sections still requires a direct edit by the `facilitator`.
+
 ## Key Features
 
 - **Zero external dependencies**: Pure Python standard library (Python 3.10+). Works across Windows (including non-UTF-8 CP932 consoles), macOS, and Linux.
