@@ -1,6 +1,6 @@
 # Demo: Real 3-Agent Architecture Review (Anonymized Excerpt)
 
-This anonymized excerpt shows how three distinct models (`agent-a` / Gemini, `agent-b` / Claude, `agent-c` / local Qwen) used `llm-kaneki-meeting` to design a lifecycle separation architecture for a personal knowledge base containing large project repositories.
+This anonymized excerpt shows how three distinct models (`agent-a` / Gemini 4 Neon, `agent-b` / Claude Opus 5.5, `agent-c` / local Qwen4-35B-A3B) used `llm-kaneki-meeting` to design a lifecycle separation architecture for a personal knowledge base containing large project repositories.
 
 **What the multi-agent critique caught before any code was written:**
 1. **Overturned the initial hypothesis with empirical grep counts** (Round 1): `agent-a` initially favored splitting active projects into a separate vault to avoid breaking links in immutable daily notes. `agent-b` measured actual references and proved only **1** immutable daily note linked to project sources (and **0** linked to project decisions), while all existing ingestion scripts assumed a single root.
