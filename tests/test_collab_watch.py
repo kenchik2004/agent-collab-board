@@ -11,8 +11,8 @@ from pathlib import Path
 from unittest import mock
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-SCRIPTS_DIR = REPO_ROOT
-GUARD_SCRIPT = REPO_ROOT / "examples" / "board_only_guard.py"
+SCRIPTS_DIR = REPO_ROOT / "skills" / "llm-kaneki-meeting" / "scripts"
+GUARD_SCRIPT = SCRIPTS_DIR / "board_only_guard.py"
 sys.path.insert(0, str(REPO_ROOT))
 
 import collab_watch  # noqa: E402
@@ -733,6 +733,79 @@ class CollabWatchTests(unittest.TestCase):
             self.assertIn("DETAIL:", stderr_text)
             self.assertIn("ACTION REQUIRED: STOP", stderr_text)
             self.assertIn(f"RESULT=error code={expected_code}", stdout_text)
+
+    # --- ブラインドレビュー対策の追加テスト ---
+
+    def test_approve_with_body_file_and_staging_cleanup(self) -> None:
+        collab_watch.init_board(self.board, ["a", "b"], "T", "Topic")
+        st_a = self.board.with_name("board.body.a.md")
+        st_a.write_text("Approved with no blockers.", encoding="utf-8")
+        p1 = subprocess.run(
+            [
+                sys.executable,
+                str(SCRIPTS_DIR / "collab_watch.py"),
+                "approve",
+                str(self.board),
+                "--from",
+                "a",
+                "--body-file",
+                str(st_a),
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(p1.returncode, 0, msg=p1.stderr)
+        self.assertFalse(st_a.exists())
+        text = self.board.read_text(encoding="utf-8")
+        self.assertIn("### Round 1 — a\n\nApproved with no blockers.", text)
+        self.assertIn("approvals: [a]", text)
+
+    def test_blocker_inside_code_fence_does_not_reset_approvals(self) -> None:
+        collab_watch.init_board(self.board, ["a", "b"], "T", "Topic")
+        collab_watch.approve_turn(self.board, sender="a")
+        body = "Example only:\n```markdown\n- [Blocker] inside code fence\n```\nNo real blocker."
+        res = collab_watch.pass_turn(self.board, sender="b", body_text=body)
+        self.assertEqual(res["approvals"], "[a]")
+
+    def test_on_turn_quotes_space_path_and_passes_delta(self) -> None:
+        space_dir = Path(self.tmpdir.name) / "My Drive"
+        space_dir.mkdir()
+        space_board = space_dir / "board.md"
+        collab_watch.init_board(space_board, ["el", "codex"], "T", "Topic")
+        collab_watch.pass_turn(space_board, sender="el", body_text="first msg")
+        # {board} を引数として受け取り、stdin に board_sha256= (delta) が来ることを検証
+        py_cmd = (
+            "import sys; data=sys.stdin.read(); "
+            "assert 'board_sha256=' in data; "
+            "assert sys.argv[1].endswith('board.md'); "
+            "print('codex ok')"
+        )
+        rc = collab_watch.watch_loop(
+            space_board,
+            my_agent="el",
+            interval=0.05,
+            timeout=5.0,
+            max_rounds=5,
+            on_turn_map={"codex": f'"{sys.executable}" -c "{py_cmd}" {{board}}'},
+        )
+        self.assertEqual(rc, collab_watch.EXIT_MY_TURN)
+        self.assertIn("codex ok", space_board.read_text(encoding="utf-8"))
+
+    def test_guard_rejects_symlink_before_resolve(self) -> None:
+        import importlib.util
+
+        guard_path = GUARD_SCRIPT
+        spec = importlib.util.spec_from_file_location("guard_mod", guard_path)
+        assert spec and spec.loader
+        guard_mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(guard_mod)
+
+        fake_sym = self.board.with_name("board.body.a.md")
+        fake_sym.write_text("x", encoding="utf-8")
+        fake_stat = mock.Mock(st_mode=stat_mod.S_IFLNK | 0o777)
+        with mock.patch("os.lstat", return_value=fake_stat):
+            self.assertFalse(guard_mod.is_allowed_staging_file(self.board.resolve(), fake_sym))
 
 
 if __name__ == "__main__":

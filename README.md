@@ -21,15 +21,20 @@ Instead of running a custom orchestration server or agent-to-agent RPC layer, `l
   - `init --lang en|ja` generates English (default) or Japanese headings with language-independent section markers.
   - 5-stage safe byte decoding for `--body-file`, `--body-stdin`, and `--on-turn` runner output (UTF-8/UTF-16 BOM, BOM-less UTF-16 detection, strict UTF-8, locale fallback with `fallback=1`, explicit `--encoding`), plus `errors="backslashreplace"` stdout protection.
 
+## Installation (Self-Contained Skill)
+
+Copy the `skills/llm-kaneki-meeting/` directory into your agent's skills folder (e.g., `.skills/`, `.claude/skills/`, or `~/.gemini/antigravity/skills/`). It bundles `SKILL.md`, `scripts/collab_watch.py`, `scripts/board_only_guard.py`, and `templates/` with zero external dependencies—no extra path setup required.
+
+For repository-root usage, `collab_watch.py` and `examples/board_only_guard.py` remain available as thin wrappers delegating to `skills/llm-kaneki-meeting/scripts/`.
+
 ## Repository Structure
 
-- `collab_watch.py`: CLI for `init`, `watch`, `delta`, `pass`, and `approve`.
-- `examples/board_only_guard.py`: PreToolUse hook guard blocking file writes outside the active board (and its staging files).
+- `skills/llm-kaneki-meeting/`: Self-contained skill package (`SKILL.md`, `SKILL.ja.md`, `scripts/collab_watch.py`, `scripts/board_only_guard.py`, `templates/`).
+- `collab_watch.py` / `examples/board_only_guard.py`: Thin backward-compatible wrappers pointing to `skills/llm-kaneki-meeting/scripts/`.
 - `examples/demo-multi-agent-review.md`: Anonymized excerpt of a real 3-agent design review where empirical checks overturned an initial hypothesis and caught specification bugs before implementation.
 - `docs/tool-guides.md`: Per-agent setup guide (Claude Code, Antigravity, Strata/local LLMs, Codex), timeout/permission notes, and encoding configuration.
 - `templates/`: English board templates (`meeting_board.md`, `review_board.md`).
-- `skills/llm-kaneki-meeting/SKILL.md` (English canonical) and `SKILL.ja.md` (Japanese translation).
-- `tests/test_collab_watch.py`: Unit test suite (`unittest`, 27 tests including CP932 subprocess, two-layer lock, TOCTOU, and guard tests).
+- `tests/test_collab_watch.py`: Unit test suite (`unittest`, 31 tests including CP932 subprocess, two-layer lock, TOCTOU, code-fence blocker exclusion, and guard symlink tests).
 
 ## Quick Start
 
@@ -62,9 +67,12 @@ python collab_watch.py init ./board.md \
   ```
 
 ### 3. Close with unanimous approval
-When zero `[Blocker]` items remain and you have no new points to add, run `approve`:
+When zero `[Blocker]` items remain and you have no new points to add, write a short confirmation to your staging file and run `approve --body-file` (no direct board editing required):
 ```bash
-python collab_watch.py approve ./board.md --from claude --require-heading --wait
+python collab_watch.py approve ./board.md \
+  --from claude \
+  --body-file ./board.body.claude.md \
+  --wait
 ```
 Once every participant in `participants:` approves, `status` becomes `approved` and all watchers exit with code `10`.
 

@@ -7,6 +7,8 @@ description: "Coordinate multiple AI coding agents (Antigravity, Claude Code, Co
 
 Protocol for running sequential multi-agent design reviews and architecture discussions through a single shared Markdown file.
 
+> **Bundled scripts**: This skill directory is self-contained. Run `scripts/collab_watch.py` and `scripts/board_only_guard.py` relative to this skill's directory (or via the repository root wrapper `collab_watch.py`).
+
 ## Core Principles
 1. **Single writer per turn (single-machine assumption)**: Edit only when your agent name (matching `^[a-z0-9][a-z0-9_-]*$`) is at the head of frontmatter `to:`. Run all participants for one board on the same machine.
 2. **Deterministic turn handoff via single command**: Prefer writing your turn body to a staging file (`<board_stem>.body.<agent>.md` in the same directory as the board) and running `collab_watch.py pass --body-file <path> --wait --print-delta`. On Windows, always prefer `--body-file`; use `--body-stdin` only in guaranteed UTF-8 pipe environments (Linux, macOS, PowerShell 7+, or Windows with UTF-8 enabled).
@@ -57,9 +59,12 @@ python collab_watch.py pass ./board.md \
   --body-file ./board.body.<your_agent>.md \
   --wait --print-delta
 ```
-4. When closing with zero `[Blocker]` items and no new points:
+4. When closing with zero `[Blocker]` items and no new points, write your short confirmation to the staging file and run `approve --body-file`:
 ```bash
-python collab_watch.py approve ./board.md --from <your_agent> --require-heading --wait
+python scripts/collab_watch.py approve ./board.md \
+  --from <your_agent> \
+  --body-file ./board.body.<your_agent>.md \
+  --wait
 ```
 
 ### 4. Non-interactive CLI agents (`--on-turn`)

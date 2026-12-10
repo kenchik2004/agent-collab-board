@@ -9,6 +9,8 @@ description: "複数の AI コーディングエージェント（Antigravity、
 
 複数の AI エージェント間で、1 つの共有 Markdown ファイルを介して設計レビューや仕様検討を順番に進める手順です。
 
+> **同梱スクリプト**: このスキルディレクトリ単体で完結します。スキル配下の `scripts/collab_watch.py`・`scripts/board_only_guard.py` をそのまま実行できます（リポジトリ直下の `collab_watch.py` ラッパーでも同一動作）。
+
 ## 基本原則
 1. **1 ターン 1 ライター（1 ボード 1 マシン前提）**: フロントマター `to:` の先頭に自分のエージェント名（`^[a-z0-9][a-z0-9_-]*$`）があるときだけ編集する。1 つのボードの全参加者は同一マシン上で動かす。
 2. **単一コマンドでの原子的追記・手番渡し**: 通常ラウンドの本文はボードと同一ディレクトリのステージングファイル（`<board_stem>.body.<agent>.md`）へ書き、`collab_watch.py pass --body-file <path> --wait --print-delta` で追記と手番渡しを 1 回で完結させる。Windows では `--body-file` を正式推奨とし、`--body-stdin` は UTF-8 パイプ保証環境（Linux / macOS / PowerShell 7+ / システム UTF-8 有効環境）向けとする。
@@ -56,7 +58,10 @@ python collab_watch.py pass ./board.md \
   --body-file ./board.body.<your_agent>.md \
   --wait --print-delta
 ```
-合意・クローズ時（`[Blocker]` 0 件かつ新論点なし）：
+合意・クローズ時（`[Blocker]` 0 件かつ新論点なし。確認要約をステージングファイルへ書いて `approve --body-file`）：
 ```bash
-python collab_watch.py approve ./board.md --from <your_agent> --require-heading --wait
+python scripts/collab_watch.py approve ./board.md \
+  --from <your_agent> \
+  --body-file ./board.body.<your_agent>.md \
+  --wait
 ```

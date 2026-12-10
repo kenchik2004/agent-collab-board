@@ -21,15 +21,20 @@
   - `init --lang en|ja` で英語（既定）または日本語のテンプレートを生成します。
   - `--body-file`・`--body-stdin`・`--on-turn` 出力は 5 段階の安全デコード（BOM 判定・BOM なし UTF-16 検知・strict UTF-8・ロケール fallback と `fallback=1` 表示・`--encoding` 指定）を行い、標準出力は `errors="backslashreplace"` で保護します。
 
+## 導入方法（スキル単体で完結）
+
+`skills/llm-kaneki-meeting/` フォルダをそのままお使いのエージェントのスキルディレクトリ（`.skills/`、`.claude/skills/`、`~/.gemini/antigravity/skills/` 等）へコピーするだけで導入できます。`SKILL.md`・`scripts/collab_watch.py`・`scripts/board_only_guard.py`・`templates/` がすべて同梱されており、外部パッケージも不要です。
+
+リポジトリ直下から実行したい場合も、ルートの `collab_watch.py` と `examples/board_only_guard.py` が薄いラッパーとして同じスクリプトへ委譲します。
+
 ## ファイル構成
 
-- `collab_watch.py`: `init` / `watch` / `delta` / `pass` / `approve` を提供する CLI。
-- `examples/board_only_guard.py`: 自動再開ターンでのボード外書き込みを阻止・JSONL 記録するフック用ガード。
+- `skills/llm-kaneki-meeting/`: 単体導入できるスキル一式（`SKILL.md`・`SKILL.ja.md`・`scripts/collab_watch.py`・`scripts/board_only_guard.py`・`templates/`）。
+- `collab_watch.py` / `examples/board_only_guard.py`: `skills/llm-kaneki-meeting/scripts/` へ委譲する後方互換ラッパー。
 - `examples/demo-multi-agent-review.md`: 3 エージェントの実測検証によって初期仮説が覆り、実装前に複数の仕様漏れを潰した匿名化デモログ。
 - `docs/tool-guides.md`: ツール別（Claude Code / Antigravity / Strata / Codex）のタイムアウト・権限・エンコーディング設定ガイド。
 - `templates/`: ボードテンプレート（`meeting_board.md`、`review_board.md`）。
-- `skills/llm-kaneki-meeting/SKILL.md`（英語正本）および `SKILL.ja.md`（日本語翻訳）。
-- `tests/test_collab_watch.py`: 単体テスト（27 件、CP932 再現・2 層ロック・TOCTOU・ガード含む）。
+- `tests/test_collab_watch.py`: 単体テスト（31 件、CP932 再現・2 層ロック・TOCTOU・コードフェンス除外・ガード含む）。
 
 ## クイックスタート
 
@@ -57,9 +62,12 @@ python collab_watch.py init ./board.md \
   ```
 
 ### 3. 全員合意でクローズする
-`[Blocker]` が 0 件になり新論点がない状態になったら、各自 `approve` を実行します。全参加者が承認すると `status: approved` となり、待機中の監視プロセスは終了コード `10` で終了します。
+`[Blocker]` が 0 件になり新論点がない状態になったら、確認要約をステージングファイルへ書いて `approve --body-file` を実行します（ボード本体の直接編集は不要）。全参加者が承認すると `status: approved` となり、待機中の監視プロセスは終了コード `10` で終了します。
 ```bash
-python collab_watch.py approve ./board.md --from claude --require-heading --wait
+python collab_watch.py approve ./board.md \
+  --from claude \
+  --body-file ./board.body.claude.md \
+  --wait
 ```
 
 ## テストの実行
