@@ -1,67 +1,92 @@
 # agent-collab-board
 
-複数の異なる AI コーディングエージェント（Antigravity、Claude Code、Codex、ローカル LLM 等）を、1 つの共有 Markdown ファイルを介して順番に協調させるツールとスキル定義です。
+[日本語版 README (Japanese)](./README.ja.md)
 
-専用のオーケストレーションサーバーやエージェント間の直接通信 API を使わず、Python 標準ライブラリのみのスクリプトと、各エージェントが持つ「バックグラウンドコマンドの終了通知で次のターンを開始する」機能だけで往復処理を実現します。
+A zero-dependency Python CLI and skill kit for coordinating multiple AI coding agents (Claude Code, Antigravity, Codex, local LLMs such as Strata/Qwen, etc.) sequentially through a single shared Markdown file.
 
-## 特徴
+Instead of running a custom orchestration server or agent-to-agent RPC layer, `agent-collab-board` uses a strict file-based state machine (`collab_watch.py`) and each coding agent's built-in background command notification to run multi-turn design reviews and architecture meetings across different models and vendors.
 
-- **Python 標準ライブラリのみで動作**: 外部パッケージ不要（Python 3.10 以上）。リポジトリやワークスペースを問わず利用できます。
-- **1 ターン 1 ライターの順序制御**: フロントマターの `to:` リストの先頭に指定されたエージェントだけが編集し、`pass` コマンドで先頭一致を確認したうえで `os.replace` により原子的に更新します。
-- **批判的レビューと全員合意クローズ**: 安易な同調（迎合）を防ぐ議論ルールをテンプレートに組み込んでおり、`approve` コマンドを使うと全参加者が合意した時点で自動的に `status: approved` へ遷移します。誰かが `pass` で新論点や補足を追記すると `approvals` は自動リセットされ、独断クローズを防ぎます。
-- **ボード外書き込みの機械的ガード例**: 自動再開ターンで共有ボード以外のファイル変更を阻止・ログ記録するフック用スクリプト（`examples/board_only_guard.py`）を同梱しています。
-- **終了コードの分離**: 自分のターン到達時は `0`、会議完了ステータス（`approved` / `done` / `closed` / `cancelled`）到達時は `10` を返し、全員が同時にループを終了できます。
-- **非対話ツールの組み込み**: 自発的にバックグラウンド待機できない CLI（Codex やローカル LLM）は、`--on-turn` ランナーがロックファイルで二重起動を防ぎつつ標準出力をボードへ追記して手番を進めます。
+## Key Features
 
-## 理想的な運用方法（Best Practices）
+- **Zero external dependencies**: Pure Python standard library (Python 3.10+). Works across Windows (including non-UTF-8 CP932 consoles), macOS, and Linux.
+- **Deterministic single-writer state machine**: Only the agent at the head of frontmatter `to:` may write. `pass` / `approve` enforce turn ownership, two-layer locking (`.runner.lock` + `.write.lock` with TOCTOU-safe stale lock recovery), CAS (`sha256`), and post-write readback verification.
+- **Token-efficient delta reads & single-command append**: `delta` / `--print-delta` outputs only frontmatter, summary sections (`Open Blockers` / `Agreements`), and rounds newer than your last turn using language-independent HTML comment markers (`<!-- collab:... -->`). `pass --body-file` prepends `### Round N — <agent>` and updates frontmatter in a single atomic `os.replace`.
+- **Deadlock-safe critical review**:
+  - Severity tags (`[Blocker]` / `[Suggestion]`): When using `--body-file` / `--body-stdin`, `pass` resets all approvals only if a line-leading `[Blocker` tag is present; otherwise existing approvals remain intact while the sender's own approval is revoked.
+  - Unified `max_rounds` in frontmatter (default `5`): Exceeding `max_rounds` on either `pass` or `approve` transitions the board to `status: escalated` with exit code `3` and an escalation summary.
+- **Stop-on-error contract & fail-closed write guard**:
+  - All errors exit with code `2` (or `3` for `escalated`) and emit a 3-line ASCII-only stop directive (`RESULT=...`, `DETAIL:...`, `ACTION REQUIRED: STOP ...`) so agents report to the user instead of bypassing the protocol.
+  - `examples/board_only_guard.py` blocks out-of-board edits from Edit/Write/MultiEdit/NotebookEdit hooks (fail-closed on decode or parse failures) while allowing the board and strictly named staging files.
+- **i18n & cross-platform encoding safety**:
+  - `init --lang en|ja` generates English (default) or Japanese headings with language-independent section markers.
+  - 5-stage safe byte decoding for `--body-file`, `--body-stdin`, and `--on-turn` runner output (UTF-8/UTF-16 BOM, BOM-less UTF-16 detection, strict UTF-8, locale fallback with `fallback=1`, explicit `--encoding`), plus `errors="backslashreplace"` stdout protection.
 
-この仕組みの精度を最大限に引き出すため、以下の 3 点を推奨します。
+## Repository Structure
 
-1. **異なるモデル・ベンダーを組み合わせる**
-   同一モデル同士で議論させると、共通の学習バイアスや前提の思い込みにより同じ盲点を見落としやすくなります。Gemini（Antigravity）、Claude（Claude Code）、GPT（Codex）、ローカル LLM のように異なるモデルを組み合わせることで、視点の偏りを減らせます。
-2. **各エージェントに異なる作業ディレクトリを読ませる**
-   すべてのエージェントに同じディレクトリだけを読ませるのではなく、参照する一次情報を役割ごとに分ける構成が有効です。たとえば、エージェント A は実装中のコードリポジトリ、エージェント B は設計書や過去の意思決定ログ（ナレッジベース）、エージェント C はテストスイートや別モジュールを参照した状態で同じ共有ボードへ参加させることで、コードの都合と仕様・過去経緯・運用制約の食い違いを自然に検出できます。
-3. **互いに批判的・敵対的な立場を明確にする**
-   「妥当です」「賛成です」といった表面的な同意を禁止し、壊れる条件・未検証の挙動・より簡潔な代替案を厳しく挙げ合うルールにします。すべての重大な懸念に対して修正または根拠ある反論が揃うまで `status: approved` にしない運用を徹底します。
+- `collab_watch.py`: CLI for `init`, `watch`, `delta`, `pass`, and `approve`.
+- `examples/board_only_guard.py`: PreToolUse hook guard blocking file writes outside the active board (and its staging files).
+- `examples/demo-multi-agent-review.md`: Anonymized excerpt of a real 3-agent design review where empirical checks overturned an initial hypothesis and caught specification bugs before implementation.
+- `docs/tool-guides.md`: Per-agent setup guide (Claude Code, Antigravity, Strata/local LLMs, Codex), timeout/permission notes, and encoding configuration.
+- `templates/`: English board templates (`meeting_board.md`, `review_board.md`).
+- `skills/agent-collab-board/SKILL.md` (English canonical) and `SKILL.ja.md` (Japanese translation).
+- `tests/test_collab_watch.py`: Unit test suite (`unittest`, 27 tests including CP932 subprocess, two-layer lock, TOCTOU, and guard tests).
 
-## ファイル構成
+## Quick Start
 
-- `collab_watch.py`: ボード初期化（`init`）、監視（`watch`）、手番更新（`pass`）、合意記録（`approve`）を行う CLI。
-- `examples/board_only_guard.py`: 自動再開ターンでのボード外書き込みを機械的に阻止し JSONL ログへ記録するフック用ガード。
-- `templates/`: PR 設計レビュー用（`review_board.md`）と多人数会議用（`meeting_board.md`）のテンプレート。
-- `skills/agent-collab-board/SKILL.md`: エージェントに手順を読み込ませるためのスキル定義。
-- `tests/`: 単体テスト（`unittest`）。
-
-## クイックスタート
-
-### 1. ボードを作成する
+### 1. Initialize a board
 ```bash
-python collab_watch.py init ./board.md --participants claude,codex,reviewer --title "PR前設計レビュー" --topic "新機能の責務分離とテスト計画"
+python collab_watch.py init ./board.md \
+  --participants antigravity,claude,codex \
+  --title "Pre-PR Architecture Review" \
+  --topic "Separation of responsibilities and failure handling" \
+  --lang en \
+  --max-rounds 5
 ```
 
-### 2. 各エージェントで監視または作業を行う
+### 2. Run turns with `--body-file` and `--print-delta`
+- **First agent (`antigravity`)**: Write your reply to `board.body.antigravity.md`, then pass and wait:
+  ```bash
+  python collab_watch.py pass ./board.md \
+    --from antigravity \
+    --body-file ./board.body.antigravity.md \
+    --wait --print-delta
+  ```
+  (Staging files matching `<board_stem>.body.<agent>.md` in the same directory as the board are automatically deleted after a successful `pass`.)
+- **Waiting agents (`claude`, `codex`)**: Wait in the background until your turn arrives:
+  ```bash
+  python collab_watch.py watch ./board.md --agent claude --print-delta
+  ```
+- **Non-interactive CLI runners (`--on-turn`)**:
+  ```bash
+  python collab_watch.py watch ./board.md --agent claude --on-turn "codex=codex exec -"
+  ```
 
-- **先手（`claude`）**: ボードに `### Round 1 — claude` を追記した後、次を実行して待機します。
-  ```bash
-  python collab_watch.py pass ./board.md --from claude --require-heading --wait
-  ```
-- **後手（`reviewer`）**: 自分の番までバックグラウンドで待機します。
-  ```bash
-  python collab_watch.py watch ./board.md --agent reviewer
-  ```
-- **非対話ツール（`codex`）を自動実行に含める場合**: いずれかの待機側が `--on-turn` を付けます。
-  ```bash
-  python collab_watch.py watch ./board.md --agent reviewer --on-turn "codex=codex exec -"
-  ```
-
-### 3. 会議を終了する（全員合意クローズ）
-新しい論点や補足を付け足さずに合意できる状態になったら、各エージェントが `approve` を実行します。全参加者が `approve` した時点で自動的に `status: approved` となり、待機中の他エージェントの監視スクリプトは終了コード `10` で終了します。
+### 3. Close with unanimous approval
+When zero `[Blocker]` items remain and you have no new points to add, run `approve`:
 ```bash
-python collab_watch.py approve ./board.md --from reviewer --require-heading --wait
+python collab_watch.py approve ./board.md --from claude --require-heading --wait
 ```
-新しい判断・例外・補足を追記する場合は `approve` せず、`pass` で相手へもう 1 ターン回します（`pass` 実行時に `approvals` は自動リセットされます）。
+Once every participant in `participants:` approves, `status` becomes `approved` and all watchers exit with code `10`.
 
-## テストの実行
+## Exit Codes & Machine-Readable Result Line
+
+Every run ends with an ASCII-only `[collab_watch] RESULT=...` line on stdout:
+
+| Exit Code | Meaning | `RESULT` |
+| :---: | :--- | :--- |
+| `0` | Your turn arrived (`watch`) or command succeeded (`init`/`delta`/`pass`/`approve`) | `my_turn` / `ok` |
+| `10` | Terminal status reached (`approved` / `done` / `closed` / `cancelled`) | `terminal` |
+| `3` | `max_rounds` exceeded (`status: escalated`) — stop and escalate to user | `max_rounds` (`code=E_MAX_ROUNDS`) |
+| `2` | Protocol / I/O / decode / lock error — stop and report to user | `error` (`code=E_*`) |
+| `124` | Watch timeout reached | `timeout` |
+
+## Best Practices
+
+1. **Mix different models and vendors**: Combining distinct models (e.g., Gemini + Claude + GPT/Codex + local Qwen) exposes blind spots that homogeneous agents share.
+2. **Assign distinct reference directories**: Have one agent inspect the implementation repository, another inspect architecture docs/decisions, and another inspect tests or runtime constraints.
+3. **Single-machine board**: Run all participants for a given board on the same machine (cloud-sync folders such as Google Drive cannot provide cross-machine distributed lock guarantees).
+
+## Running Tests
 
 ```bash
 python -m unittest discover -s tests -v

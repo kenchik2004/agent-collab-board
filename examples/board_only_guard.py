@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """自動再開ターンで共有ボード以外の書き込みを機械的に阻止・記録するフック用ガード。
 
-環境変数または引数で許可する共有ボードのパスを指定し、
-PreToolUse フック等の標準入力（JSON）または `--target` から書き込み対象パスを読み取る。
-対象が共有ボードと一致しない場合は終了コード 2 で拒否し、JSONL ログへ記録する。
+保護対象は Edit / Write / MultiEdit / NotebookEdit 等のファイル編集ツールのみ
+（Bash / シェルリダイレクト経由の書き込みは対象外）。
+PreToolUse フックの標準入力（UTF-8 JSON）または `--target` から書き込み対象パスを読み取り、
+共有ボード本体および同一ディレクトリ内の所定ステージングファイル以外は終了コード 2 で拒否する。
 """
 
 from __future__ import annotations
@@ -11,34 +12,128 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
+import stat as stat_mod
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
+TOOL_PATH_KEYS: dict[str, tuple[str, ...]] = {
+    "Write": ("file_path",),
+    "Edit": ("file_path",),
+    "MultiEdit": ("file_path",),
+    "NotebookEdit": ("notebook_path",),
+}
 
-def extract_target_path(payload: dict) -> str:
-    """Claude Code 等のフック JSON から対象ファイルパスを抽出する。"""
-    tool_input = payload.get("tool_input") or payload.get("input") or {}
-    if isinstance(tool_input, dict):
-        for key in ("file_path", "path", "target_file", "Path"):
-            val = tool_input.get(key)
-            if isinstance(val, str) and val.strip():
-                return val.strip()
-    return ""
+GENERIC_PATH_KEYS: tuple[str, ...] = (
+    "file_path",
+    "notebook_path",
+    "path",
+    "target_file",
+    "Path",
+)
+
+STOP_ACTION_LINE = (
+    "[board_only_guard] ACTION REQUIRED: STOP. Do not retry with another write method "
+    "(editor tools, shell redirection, other scripts). Do not edit the board or its "
+    "frontmatter by hand. Report this message to the user and wait for instructions."
+)
 
 
-def log_block(log_path: Path, board_path: Path, target_path: str, reason: str) -> None:
-    """ブロック記録を JSONL で追記する。"""
+def to_ascii_safe(text: str) -> str:
+    single_line = " ".join(text.splitlines()).strip()
+    return single_line.encode("ascii", "backslashreplace").decode("ascii")
+
+
+def extract_target_path(payload: dict) -> tuple[str, str | None]:
+    """フック JSON から対象パスを抽出する。戻り値: (path, error_reason_or_none)。"""
+    tool_name = payload.get("tool_name") or payload.get("tool")
+    tool_input = payload.get("tool_input")
+    if tool_input is None:
+        tool_input = payload.get("input")
+
+    if not isinstance(tool_input, dict):
+        return "", "Missing or non-dict tool_input in hook payload"
+
+    if isinstance(tool_name, str) and tool_name.strip():
+        name = tool_name.strip()
+        if name not in TOOL_PATH_KEYS:
+            return "", f"Unsupported tool_name '{name}' in hook payload"
+        keys = TOOL_PATH_KEYS[name]
+    else:
+        keys = GENERIC_PATH_KEYS
+
+    for key in keys:
+        val = tool_input.get(key)
+        if isinstance(val, str) and val.strip():
+            return val.strip(), None
+
+    return "", "Target file path could not be extracted from hook payload"
+
+
+def is_allowed_staging_file(board_path: Path, target_path: Path) -> bool:
+    """ボードと同一ディレクトリかつ厳密なステージング命名規則に一致するか判定する。"""
+    staging_re = re.compile(
+        rf"^{re.escape(board_path.stem)}\.body\.[a-z0-9_-]+\.md$", re.IGNORECASE
+    )
+    if not staging_re.match(target_path.name):
+        return False
+    if target_path.parent != board_path.parent:
+        return False
+    if target_path.exists():
+        try:
+            st = os.lstat(target_path)
+            if stat_mod.S_ISLNK(st.st_mode):
+                return False
+        except OSError:
+            return False
+    return True
+
+
+def log_block(
+    log_path: Path,
+    board_path: Path,
+    target_path: str,
+    reason: str,
+    code: str,
+) -> bool:
+    """ブロック記録を JSONL で追記する。失敗時は False を返し例外を送出しない。"""
     entry = {
         "timestamp": datetime.now(timezone.utc).isoformat(),
         "event": "blocked_write_outside_board",
+        "code": code,
         "allowed_board": str(board_path),
         "target": target_path,
         "reason": reason,
     }
-    log_path.parent.mkdir(parents=True, exist_ok=True)
-    with log_path.open("a", encoding="utf-8", newline="\n") as fh:
-        fh.write(json.dumps(entry, ensure_ascii=False) + "\n")
+    try:
+        log_path.parent.mkdir(parents=True, exist_ok=True)
+        with log_path.open("a", encoding="utf-8", newline="\n") as fh:
+            fh.write(json.dumps(entry, ensure_ascii=False) + "\n")
+        return True
+    except OSError:
+        return False
+
+
+def emit_block(
+    code: str,
+    reason: str,
+    board_path: Path,
+    target_str: str,
+    log_arg: str,
+) -> int:
+    if log_arg:
+        ok = log_block(Path(log_arg), board_path, target_str, reason, code)
+        if not ok:
+            print("[board_only_guard] log_write_failed=1", file=sys.stderr, flush=True)
+    print(
+        f"[board_only_guard] BLOCKED: code={to_ascii_safe(code)} "
+        f"detail={to_ascii_safe(reason)}",
+        file=sys.stderr,
+        flush=True,
+    )
+    print(STOP_ACTION_LINE, file=sys.stderr, flush=True)
+    return 2
 
 
 def main() -> int:
@@ -53,7 +148,7 @@ def main() -> int:
     parser.add_argument(
         "--target",
         default="",
-        help="Target file path to check (if omitted, reads JSON from stdin).",
+        help="Target file path to check (if omitted, reads UTF-8 JSON from stdin).",
     )
     parser.add_argument(
         "--log",
@@ -67,28 +162,72 @@ def main() -> int:
 
     board_path = Path(args.board).resolve()
     target_str = args.target.strip()
-    if not target_str and not sys.stdin.isatty():
-        raw = sys.stdin.read().strip()
-        if raw:
-            try:
-                payload = json.loads(raw)
-                if isinstance(payload, dict):
-                    target_str = extract_target_path(payload)
-            except json.JSONDecodeError:
-                pass
 
     if not target_str:
-        return 0
+        if sys.stdin.isatty():
+            return emit_block(
+                "E_GUARD_UNPARSEABLE",
+                "No --target specified and stdin is a TTY",
+                board_path,
+                "",
+                args.log,
+            )
+        raw_bytes = sys.stdin.buffer.read()
+        try:
+            raw_text = raw_bytes.decode("utf-8", errors="strict").strip()
+        except UnicodeDecodeError as exc:
+            return emit_block(
+                "E_GUARD_DECODE",
+                f"Failed to decode hook stdin as UTF-8: {exc}",
+                board_path,
+                "",
+                args.log,
+            )
+        if not raw_text:
+            return emit_block(
+                "E_GUARD_UNPARSEABLE",
+                "Empty hook stdin payload while COLLAB_BOARD_PATH is set",
+                board_path,
+                "",
+                args.log,
+            )
+        try:
+            payload = json.loads(raw_text)
+        except json.JSONDecodeError as exc:
+            return emit_block(
+                "E_GUARD_UNPARSEABLE",
+                f"Invalid JSON in hook stdin: {exc}",
+                board_path,
+                "",
+                args.log,
+            )
+        if not isinstance(payload, dict):
+            return emit_block(
+                "E_GUARD_UNPARSEABLE",
+                "Hook stdin JSON root is not an object",
+                board_path,
+                "",
+                args.log,
+            )
+        target_str, err_reason = extract_target_path(payload)
+        if err_reason or not target_str:
+            return emit_block(
+                "E_GUARD_UNPARSEABLE",
+                err_reason or "Failed to extract target path",
+                board_path,
+                "",
+                args.log,
+            )
 
     target_path = Path(target_str).resolve()
-    if target_path == board_path:
+    if target_path == board_path or is_allowed_staging_file(board_path, target_path):
         return 0
 
-    reason = f"Write outside active collab board is forbidden during auto-resumed turns: {target_path}"
-    if args.log:
-        log_block(Path(args.log), board_path, str(target_path), reason)
-    print(f"[board_only_guard] BLOCKED: {reason}", file=sys.stderr)
-    return 2
+    reason = (
+        f"Write outside active collab board is forbidden during auto-resumed turns: "
+        f"{target_path}"
+    )
+    return emit_block("E_GUARD_BLOCKED", reason, board_path, str(target_path), args.log)
 
 
 if __name__ == "__main__":

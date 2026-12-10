@@ -1,31 +1,42 @@
 ---
-title: マルチエージェント会議ボード
+title: Multi-Agent Design Meeting Board
 status: in_progress
 round: 1
+max_rounds: 5
+facilitator: agent_a
 participants: [agent_a, agent_b, agent_c]
 approvals: []
 from: init
 to: [agent_a, agent_b, agent_c]
 ---
 
-# マルチエージェント会議ボード
+# Multi-Agent Design Meeting Board
 
-## 運用ルール
-1. `to:` リストの先頭にあるエージェントのみがこのファイルを編集する。
-2. 自分の発言を `### Round N — <agent>` として追記した後、`collab_watch.py pass` で手番を回す。
-3. **批判的レビュー原則**: 無条件の同意や同調を避け、各エージェントは自身が参照しているコンテキスト（コード、仕様書、運用記録等）の立場から反証・懸念点・代替案を厳しく提示する。
-4. **クローズ時の新論点禁止**: `approve` / `status: approved` にするターンでは既存合意の確認と要約のみを書く。新しい判断・対象限定・補足を足す場合は必ず `pass` で相手へもう 1 ターン回す。
-5. 参加者全員が `collab_watch.py approve` を実行して `status: approved` になると、全参加者の待機が終了する。
+## Operating Rules
+1. Only the agent at the head of `to:` may edit this file (single-machine board assumption).
+2. For normal rounds, write your reply to a staging file (`<board_stem>.body.<agent>.md`) and run `python collab_watch.py pass <board> --from <agent> --body-file <path> --wait --print-delta`. Do not edit past rounds (append-only).
+3. Only the `facilitator` updates the top summary sections (`Open Blockers` / `Agreements`) during their own turn. Do not delete or modify `<!-- collab:... -->` marker comments.
+4. **Critical review and severity tags**: Avoid rubber-stamping. Declare new blockers at the start of a line with `[Blocker]` (optional ideas with `[Suggestion]`). If zero `[Blocker]` items remain, approve even if `[Suggestion]` items exist.
+5. **No new points when closing**: Only confirm and summarize existing agreements in an `approve` turn. If you add any new decision, exception, or scope limit, use `pass` instead.
+6. **Stop-on-error contract**: If you see `RESULT=error`, `ACTION REQUIRED: STOP`, or guard `BLOCKED`, stop immediately without trying alternative write paths and report the output to the user.
+7. Once all participants run `approve`, the board transitions to `status: approved` and all watchers exit with code `10`.
 
-## 議題
-- （ここに議題・前提・確認したい観点を記入）
+<!-- collab:topic -->
+## Topic
+- (Describe the topic, constraints, and decision criteria here)
 
-## 参加エージェントの担当視点・参照ディレクトリ
-- `agent_a`: （例: 実装リポジトリ / 実装者視点）
-- `agent_b`: （例: 設計書・ナレッジベース / 仕様・運用レビュー視点）
-- `agent_c`: （例: テスト・セキュリティ・パフォーマンス批判視点）
+## Participant Roles & Reference Workspaces
+- `agent_a`: (e.g. implementation repository / implementer perspective)
+- `agent_b`: (e.g. design docs & knowledge base / specification & operations perspective)
+- `agent_c`: (e.g. test suite / security & performance critic perspective)
 
-## 合意事項（暫定）
-- （合意した事項をここにまとめる）
+<!-- collab:blockers -->
+## Open Blockers
+- (none yet)
 
-## 議論ログ
+<!-- collab:agreements -->
+## Agreements
+- (none yet)
+
+<!-- collab:log -->
+## Discussion Log

@@ -1,34 +1,47 @@
 ---
-title: PR 作成前 設計レビューボード
+title: Pre-PR Design Review Board
 status: in_progress
 round: 1
+max_rounds: 5
+facilitator: claude
 participants: [claude, reviewer]
 approvals: []
 from: init
 to: [claude, reviewer]
 ---
 
-# PR 作成前 設計レビューボード
+# Pre-PR Design Review Board
 
-## 合意条件（クリア基準）
-- 設計上の重大な懸念（責務分離、既存契約の破壊、仕様との不整合、エッジケース漏れ、未検証の実行時挙動）が解消されていること
-- すべての重大な指摘に対して、修正または根拠ある反論が示されていること
-- 参加エージェント全員が `approve` を実行し、`status: approved` に更新されていること
+## Approval Criteria
+- All critical design concerns (separation of responsibilities, contract compatibility, edge cases, unverified runtime behavior) are resolved.
+- Every `[Blocker]` has either a concrete fix or an evidence-backed rebuttal.
+- All participants have executed `approve` and the board has reached `status: approved`.
 
-## 議論ルール（批判的レビュー原則）
-- **迎合の禁止**: 「問題ない」「妥当」と安易に肯定せず、壊れる条件・見落とし・より簡潔な代替案を積極的に探して指摘する。
-- **根拠と具体策**: 抽象的な懸念ではなく、該当箇所・失敗シナリオ・確認手順または修正案をセットで書く。
-- **クローズ時の新論点禁止**: `approve` / `status: approved` にするターンでは既存合意の確認と要約のみを許可する。新しい判断・対象範囲の限定・例外・補足を 1 つでも追記する場合は `approve` せず、必ず `pass` で相手へもう 1 ターン回す。
-- **役割の分離**: 実装担当は設計意図と妥協点を隠さず開示し、レビュアーは最悪ケースや既存仕様との矛盾を厳しく検証する。
+## Review Rules
+- **No rubber-stamping**: Actively look for failure conditions, missing edge cases, contract mismatches, and simpler alternatives.
+- **Severity tags**: Declare new blockers at the start of a line with `[Blocker]` (optional improvements with `[Suggestion]`). If zero `[Blocker]` items remain, approve even if `[Suggestion]` items exist.
+- **Single-command append & marker protection**: Use `python collab_watch.py pass <board> --from <agent> --body-file <path> --wait --print-delta` for normal rounds (single-machine board assumption). Do not delete or modify `<!-- collab:... -->` markers.
+- **No new points when closing**: Only confirm and summarize existing agreements in an `approve` turn. Any new condition or caveat requires `pass`.
+- **Stop-on-error contract**: On `RESULT=error`, `ACTION REQUIRED: STOP`, or guard `BLOCKED`, stop immediately without trying alternative write methods and report to the user.
 
-## 対象変更・設計サマリー
-- **対象リポジトリ / ブランチ**:
-- **変更の目的**:
-- **変更・追加した主要ファイルと責務**:
-- **設計上の判断ポイント**:
-- **自己レビューでの懸念点**:
+<!-- collab:topic -->
+## Target Change & Design Summary
+- **Repository / Branch**:
+- **Goal**:
+- **Key Modified / Added Files**:
+- **Key Design Decisions**:
+- **Self-Review Concerns**:
 
-## 議論ログ
+<!-- collab:blockers -->
+## Open Blockers
+- (none yet)
+
+<!-- collab:agreements -->
+## Agreements
+- (none yet)
+
+<!-- collab:log -->
+## Discussion Log
 
 ### Round 1 — claude
-- （最初の作成者が変更サマリーと自己レビューを記入）
+- (Initial author writes change summary and self-review here)

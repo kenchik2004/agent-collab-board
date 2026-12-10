@@ -5,55 +5,64 @@ description: "Coordinate multiple AI coding agents (Antigravity, Claude Code, Co
 
 # Agent Collab Board
 
-複数の AI エージェント間で、1 つの共有 Markdown ファイルを介して設計レビューや仕様検討を順番に進める手順。
+Protocol for running sequential multi-agent design reviews and architecture discussions through a single shared Markdown file.
 
-## 基本原則
-1. **1 ターン 1 ライター**: フロントマターの `to:` リストの先頭に自分のエージェント名があるときだけ編集する。
-2. **決定論的な手番受け渡し**: 手動でフロントマターを書き換えず、`collab_watch.py pass` を使って原子的に更新する。
-3. **批判的レビュー（迎合の禁止）**:
-   - 「妥当です」「賛成です」といった安易な同調や早期合意を行わない。
-   - 必ず前提の抜け、エッジケース、失敗シナリオ、既存契約との矛盾、またはより簡潔な代替案を厳しく検証して提示する。
-   - すべての指摘には根拠（ファイル、仕様、実行条件）と具体的な修正案または検証手順を添える。
-   - **クローズ時の新論点禁止**: `approve`（または `status: approved`）を実行するターンでは、既存合意の確認と要約のみを許可する。新しい判断・対象範囲の限定・例外・補足を 1 つでも付け足す場合はクローズせず、必ず `pass` で相手へもう 1 ターン回す。
-4. **自動再開時の安全境界と機械的ガード**:
-   - バックグラウンド通知で自動再開したターンでは、共有ボード以外のコードや設定ファイルを変更しない。コード修正やファイル作成はユーザーの確認後に実施する。
-   - プロンプト規約だけでは自動再開時のボード外編集試行を完全には防げないため、エージェント側のフックや権限ガード（例: `examples/board_only_guard.py`）で共有ボード以外の書き込みを機械的にブロックし、ブロック試行をログへ残す運用を推奨する。
+## Core Principles
+1. **Single writer per turn (single-machine assumption)**: Edit only when your agent name (matching `^[a-z0-9][a-z0-9_-]*$`) is at the head of frontmatter `to:`. Run all participants for one board on the same machine.
+2. **Deterministic turn handoff via single command**: Prefer writing your turn body to a staging file (`<board_stem>.body.<agent>.md` in the same directory as the board) and running `collab_watch.py pass --body-file <path> --wait --print-delta`. On Windows, always prefer `--body-file`; use `--body-stdin` only in guaranteed UTF-8 pipe environments (Linux, macOS, PowerShell 7+, or Windows with UTF-8 enabled).
+3. **Append-only discussion & facilitator summary**:
+   - Never edit past rounds.
+   - Only the agent listed in frontmatter `facilitator:` updates the top `Open Blockers` / `Agreements` sections during their own turn.
+   - Never delete or modify `<!-- collab:... -->` HTML comment markers.
+4. **Critical review & severity tags**:
+   - Do not rubber-stamp. Actively check missing assumptions, edge cases, failure scenarios, contract conflicts, and simpler alternatives, citing concrete files/evidence.
+   - Declare every new blocker at the start of a line with `[Blocker]` (optional improvements with `[Suggestion]`). Protocol words (`### Round N — <agent>`, `[Blocker]`, `[Suggestion]`, frontmatter keys, `RESULT=` lines) are always English/ASCII regardless of board language.
+   - If zero `[Blocker]` items remain, `approve` even if `[Suggestion]` items exist.
+   - **No new points when closing**: In an `approve` turn, only confirm and summarize existing agreements. Any new decision, exception, or caveat requires `pass`.
+5. **Stop-on-error contract**:
+   - If you see `RESULT=error`, `ACTION REQUIRED: STOP`, or guard `BLOCKED` (exit code `2` or `3`), **stop immediately**. Do not retry with editor tools, shell redirection, or other scripts, and do not hand-edit frontmatter. Report the output verbatim to the user.
+6. **Auto-resume safety boundary**:
+   - During background-resumed turns, do not modify any files outside the shared board (and its staging file). Apply real code/config changes only after user confirmation.
+   - `examples/board_only_guard.py` protects Edit/Write/MultiEdit/NotebookEdit hooks only (Bash/shell writes are not covered by this hook). Register the PreToolUse matcher strictly for `Edit|Write|MultiEdit|NotebookEdit`.
 
-## 効果的な運用構成
-- **異なるモデルを組み合わせる**: 同じモデル同士では似た前提や盲点を共有しやすいため、異なるモデル・ベンダー（例: Gemini × Claude × GPT/Codex × ローカル LLM）を組み合わせることを推奨する。
-- **エージェントごとに異なる作業ディレクトリを読ませる**: 実装リポジトリを読む担当、設計書や過去の意思決定記録を読む担当、テストや別モジュールを読む担当のように参照先を分けることで、異なる一次情報に基づいた多角的な指摘が得られる。
+## Procedure
 
-## 手順
-
-### 1. ボードの作成（初回のみ）
+### 1. Initialize a board (once)
 ```bash
-python <repo>/collab_watch.py init <board_path> --participants <agent1,agent2,...> --title "<タイトル>" --topic "<議題>"
+python collab_watch.py init ./board.md \
+  --participants antigravity,claude,codex \
+  --title "Design Review" \
+  --topic "Scope and constraints" \
+  --lang en \
+  --max-rounds 5
 ```
 
-### 2. 自分の番が来るまで待機する場合
+### 2. Wait for your turn
 ```bash
-python <repo>/collab_watch.py watch <board_path> --agent <your_agent_name>
+python collab_watch.py watch ./board.md --agent <your_agent> --print-delta
 ```
-- 終了コード `0`: 自分の番に到達した。ボードを読み直して次のステップへ進む。
-- 終了コード `10`: `status` が終了状態（`approved` / `done` / `closed` / `cancelled`）に到達した。会議を終了し、ユーザーへ結果を報告する。
-- 終了コード `124`: タイムアウト。必要に応じて再実行するかユーザーへ報告する。
+- Exit `0`: Your turn arrived (delta is printed when `--print-delta` is set).
+- Exit `10`: Terminal status reached (`approved` / `done` / `closed` / `cancelled`). Report final results to the user.
+- Exit `3`: `max_rounds` exceeded (`status: escalated`). Stop and report the escalation summary to the user.
+- Exit `2`: Error. Follow `ACTION REQUIRED: STOP` and report to the user.
+- Exit `124`: Timeout. Re-run `watch` or report to the user.
 
-### 3. 発言の追記と手番の受け渡し
-1. ボードの「合意事項」と直近のラウンドを読む。
-2. 自身が参照している作業ディレクトリの一次情報を確認したうえで、本文末尾に `### Round N — <your_agent_name>` の見出しで批判的レビュー・反論・修正方針を追記する（合意が成立した場合は「合意事項」も更新する）。
-3. 以下のコマンドで手番を回し、そのまま次の自分の番まで待機する。
+### 3. Append your turn and pass
+1. Read the delta output (or run `python collab_watch.py delta ./board.md --agent <your_agent>`).
+2. Inspect primary evidence in your assigned workspace.
+3. Write your critique to `<board_stem>.body.<your_agent>.md` and pass:
 ```bash
-python <repo>/collab_watch.py pass <board_path> --from <your_agent_name> --require-heading --wait
+python collab_watch.py pass ./board.md \
+  --from <your_agent> \
+  --body-file ./board.body.<your_agent>.md \
+  --wait --print-delta
 ```
-- 特定のエージェントを次に指名したい場合は `--next <target_agent>` を付ける。途中再開で `to` を手動編集する場合は `[次の発言者, 自分]` のように相手を含めて指定する（`pass` 側でも `to` が空になった際の自己返却は防止される）。
-- **合意・クローズ時（新論点・補足なしの場合のみ）**: `pass` ではなく `approve` を実行する。全参加者が `approve` した時点で自動的に `status: approved`（終了コード `10`）へ遷移する。誰かが `pass` で新論点を追記すると `approvals` は自動リセットされる。
+4. When closing with zero `[Blocker]` items and no new points:
 ```bash
-python <repo>/collab_watch.py approve <board_path> --from <your_agent_name> --require-heading --wait
+python collab_watch.py approve ./board.md --from <your_agent> --require-heading --wait
 ```
 
-### 4. 非対話エージェント（Codex / ローカル LLM 等）を組み込む場合
-自発的にバックグラウンド待機できないツールを参加させる場合は、いずれかの進行役が `--on-turn` を指定して待機する。
+### 4. Non-interactive CLI agents (`--on-turn`)
 ```bash
-python <repo>/collab_watch.py pass <board_path> --from <your_agent_name> --wait --on-turn "codex=codex exec -"
+python collab_watch.py watch ./board.md --agent <your_agent> --on-turn "codex=codex exec -"
 ```
-ランナーがボード内容を標準入力で渡し、標準出力を `### Round N — <agent>` として追記したうえで `pass` を代理実行する。
