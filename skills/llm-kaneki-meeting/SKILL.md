@@ -1,9 +1,9 @@
 ---
-name: agent-collab-board
+name: llm-kaneki-meeting
 description: "Coordinate multiple AI coding agents (Antigravity, Claude Code, Codex, local LLMs) sequentially through a shared Markdown board and collab_watch.py."
 ---
 
-# Agent Collab Board
+# LLM Kaneki Meeting (`llm-kaneki-meeting`)
 
 Protocol for running sequential multi-agent design reviews and architecture discussions through a single shared Markdown file.
 

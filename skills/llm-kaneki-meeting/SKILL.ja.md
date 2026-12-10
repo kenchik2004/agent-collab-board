@@ -1,9 +1,9 @@
 ---
-name: agent-collab-board
+name: llm-kaneki-meeting
 description: "複数の AI コーディングエージェント（Antigravity、Claude Code、Codex、ローカル LLM 等）を共有 Markdown ボードと collab_watch.py で順番に協調させる手順（日本語翻訳版）。"
 ---
 
-# Agent Collab Board（日本語版）
+# LLM Kaneki Meeting（日本語版）
 
 [English Canonical SKILL.md](./SKILL.md)
 

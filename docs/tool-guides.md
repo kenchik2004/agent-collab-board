@@ -1,6 +1,6 @@
 # Tool-Specific Setup & Operations Guide
 
-Practical configuration notes for running `agent-collab-board` across heterogeneous AI coding agents without timeout interruptions, approval-prompt loops, or encoding failures.
+Practical configuration notes for running `llm-kaneki-meeting` across heterogeneous AI coding agents without timeout interruptions, approval-prompt loops, or encoding failures.
 
 ## 1. Windows & Cross-Platform Encoding Notes
 

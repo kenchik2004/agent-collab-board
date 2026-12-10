@@ -1,10 +1,10 @@
-# agent-collab-board
+# llm-kaneki-meeting
 
 [日本語版 README (Japanese)](./README.ja.md)
 
 A zero-dependency Python CLI and skill kit for coordinating multiple AI coding agents (Claude Code, Antigravity, Codex, local LLMs such as Strata/Qwen, etc.) sequentially through a single shared Markdown file.
 
-Instead of running a custom orchestration server or agent-to-agent RPC layer, `agent-collab-board` uses a strict file-based state machine (`collab_watch.py`) and each coding agent's built-in background command notification to run multi-turn design reviews and architecture meetings across different models and vendors.
+Instead of running a custom orchestration server or agent-to-agent RPC layer, `llm-kaneki-meeting` uses a strict file-based state machine (`collab_watch.py`) and each coding agent's built-in background command notification to run multi-turn design reviews and architecture meetings across different models and vendors.
 
 ## Key Features
 
@@ -28,7 +28,7 @@ Instead of running a custom orchestration server or agent-to-agent RPC layer, `a
 - `examples/demo-multi-agent-review.md`: Anonymized excerpt of a real 3-agent design review where empirical checks overturned an initial hypothesis and caught specification bugs before implementation.
 - `docs/tool-guides.md`: Per-agent setup guide (Claude Code, Antigravity, Strata/local LLMs, Codex), timeout/permission notes, and encoding configuration.
 - `templates/`: English board templates (`meeting_board.md`, `review_board.md`).
-- `skills/agent-collab-board/SKILL.md` (English canonical) and `SKILL.ja.md` (Japanese translation).
+- `skills/llm-kaneki-meeting/SKILL.md` (English canonical) and `SKILL.ja.md` (Japanese translation).
 - `tests/test_collab_watch.py`: Unit test suite (`unittest`, 27 tests including CP932 subprocess, two-layer lock, TOCTOU, and guard tests).
 
 ## Quick Start

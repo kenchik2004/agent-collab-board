@@ -1,4 +1,4 @@
-# agent-collab-board
+# llm-kaneki-meeting
 
 [English README (Canonical)](./README.md)
 
@@ -28,7 +28,7 @@
 - `examples/demo-multi-agent-review.md`: 3 エージェントの実測検証によって初期仮説が覆り、実装前に複数の仕様漏れを潰した匿名化デモログ。
 - `docs/tool-guides.md`: ツール別（Claude Code / Antigravity / Strata / Codex）のタイムアウト・権限・エンコーディング設定ガイド。
 - `templates/`: ボードテンプレート（`meeting_board.md`、`review_board.md`）。
-- `skills/agent-collab-board/SKILL.md`（英語正本）および `SKILL.ja.md`（日本語翻訳）。
+- `skills/llm-kaneki-meeting/SKILL.md`（英語正本）および `SKILL.ja.md`（日本語翻訳）。
 - `tests/test_collab_watch.py`: 単体テスト（27 件、CP932 再現・2 層ロック・TOCTOU・ガード含む）。
 
 ## クイックスタート
