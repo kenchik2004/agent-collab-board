@@ -112,6 +112,76 @@ class CollabWatchTests(unittest.TestCase):
         self.assertIn("### Round 1 — codex\nCodex opinion", body)
         self.assertIn("round: 2", body)
 
+    def test_pass_turn_rollover_never_bounces_to_sender(self) -> None:
+        collab_watch.init_board(self.board, ["el-gemini", "el-claude"], "T", "Topic")
+        collab_watch.update_frontmatter_and_body(self.board, {"to": "[el-gemini]"})
+        res = collab_watch.pass_turn(self.board, sender="el-gemini")
+        self.assertEqual(res["round"], "2")
+        self.assertEqual(res["to"], "[el-claude, el-gemini]")
+
+    def test_approve_turn_requires_all_participants_and_resets_on_pass(self) -> None:
+        collab_watch.init_board(self.board, ["el-gemini", "el-claude"], "T", "Topic")
+        r1 = collab_watch.approve_turn(self.board, sender="el-gemini")
+        self.assertEqual(r1["status"], "in_progress")
+        self.assertEqual(r1["approvals"], "[el-gemini]")
+        self.assertEqual(r1["to"], "[el-claude]")
+
+        # Passing with a new caveat resets approvals
+        r2 = collab_watch.pass_turn(self.board, sender="el-claude")
+        self.assertEqual(r2["round"], "2")
+        self.assertEqual(r2["to"], "[el-gemini, el-claude]")
+        fm_lines, _ = collab_watch.split_frontmatter(self.board.read_text(encoding="utf-8"))
+        self.assertEqual(collab_watch.parse_frontmatter_lines(fm_lines)["approvals"], "[]")
+
+        # Now both approve -> auto-closes to approved
+        r3 = collab_watch.approve_turn(self.board, sender="el-gemini")
+        self.assertEqual(r3["status"], "in_progress")
+        r4 = collab_watch.approve_turn(self.board, sender="el-claude")
+        self.assertEqual(r4["status"], "approved")
+        self.assertEqual(r4["to"], "[]")
+
+    def test_board_only_guard_blocks_and_logs(self) -> None:
+        guard_script = REPO_ROOT / "examples" / "board_only_guard.py"
+        log_file = Path(self.tmpdir.name) / "guard.jsonl"
+        other_file = Path(self.tmpdir.name) / "code.cs"
+
+        ok_proc = subprocess.run(
+            [
+                sys.executable,
+                str(guard_script),
+                "--board",
+                str(self.board),
+                "--target",
+                str(self.board),
+                "--log",
+                str(log_file),
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(ok_proc.returncode, 0)
+        self.assertFalse(log_file.exists())
+
+        ng_proc = subprocess.run(
+            [
+                sys.executable,
+                str(guard_script),
+                "--board",
+                str(self.board),
+                "--target",
+                str(other_file),
+                "--log",
+                str(log_file),
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(ng_proc.returncode, 2)
+        self.assertTrue(log_file.exists())
+        self.assertIn("blocked_write_outside_board", log_file.read_text(encoding="utf-8"))
+
 
 if __name__ == "__main__":
     unittest.main()

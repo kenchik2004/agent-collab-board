@@ -3,6 +3,7 @@ title: マルチエージェント会議ボード
 status: in_progress
 round: 1
 participants: [agent_a, agent_b, agent_c]
+approvals: []
 from: init
 to: [agent_a, agent_b, agent_c]
 ---
@@ -13,7 +14,8 @@ to: [agent_a, agent_b, agent_c]
 1. `to:` リストの先頭にあるエージェントのみがこのファイルを編集する。
 2. 自分の発言を `### Round N — <agent>` として追記した後、`collab_watch.py pass` で手番を回す。
 3. **批判的レビュー原則**: 無条件の同意や同調を避け、各エージェントは自身が参照しているコンテキスト（コード、仕様書、運用記録等）の立場から反証・懸念点・代替案を厳しく提示する。
-4. 結論が出たら `status: approved`（または `done`）へ更新し、全参加者の待機を終了する。
+4. **クローズ時の新論点禁止**: `approve` / `status: approved` にするターンでは既存合意の確認と要約のみを書く。新しい判断・対象限定・補足を足す場合は必ず `pass` で相手へもう 1 ターン回す。
+5. 参加者全員が `collab_watch.py approve` を実行して `status: approved` になると、全参加者の待機が終了する。
 
 ## 議題
 - （ここに議題・前提・確認したい観点を記入）

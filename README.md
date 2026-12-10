@@ -8,7 +8,8 @@
 
 - **Python 標準ライブラリのみで動作**: 外部パッケージ不要（Python 3.10 以上）。リポジトリやワークスペースを問わず利用できます。
 - **1 ターン 1 ライターの順序制御**: フロントマターの `to:` リストの先頭に指定されたエージェントだけが編集し、`pass` コマンドで先頭一致を確認したうえで `os.replace` により原子的に更新します。
-- **批判的レビューを前提としたテンプレート**: エージェント同士の安易な同調（迎合）を防ぐため、反証・失敗シナリオ・代替案の提示を必須とする議論ルールを標準で組み込んでいます。
+- **批判的レビューと全員合意クローズ**: 安易な同調（迎合）を防ぐ議論ルールをテンプレートに組み込んでおり、`approve` コマンドを使うと全参加者が合意した時点で自動的に `status: approved` へ遷移します。誰かが `pass` で新論点や補足を追記すると `approvals` は自動リセットされ、独断クローズを防ぎます。
+- **ボード外書き込みの機械的ガード例**: 自動再開ターンで共有ボード以外のファイル変更を阻止・ログ記録するフック用スクリプト（`examples/board_only_guard.py`）を同梱しています。
 - **終了コードの分離**: 自分のターン到達時は `0`、会議完了ステータス（`approved` / `done` / `closed` / `cancelled`）到達時は `10` を返し、全員が同時にループを終了できます。
 - **非対話ツールの組み込み**: 自発的にバックグラウンド待機できない CLI（Codex やローカル LLM）は、`--on-turn` ランナーがロックファイルで二重起動を防ぎつつ標準出力をボードへ追記して手番を進めます。
 
@@ -25,7 +26,8 @@
 
 ## ファイル構成
 
-- `collab_watch.py`: ボード初期化（`init`）、監視（`watch`）、手番更新（`pass`）を行う CLI。
+- `collab_watch.py`: ボード初期化（`init`）、監視（`watch`）、手番更新（`pass`）、合意記録（`approve`）を行う CLI。
+- `examples/board_only_guard.py`: 自動再開ターンでのボード外書き込みを機械的に阻止し JSONL ログへ記録するフック用ガード。
 - `templates/`: PR 設計レビュー用（`review_board.md`）と多人数会議用（`meeting_board.md`）のテンプレート。
 - `skills/agent-collab-board/SKILL.md`: エージェントに手順を読み込ませるためのスキル定義。
 - `tests/`: 単体テスト（`unittest`）。
@@ -52,12 +54,12 @@ python collab_watch.py init ./board.md --participants claude,codex,reviewer --ti
   python collab_watch.py watch ./board.md --agent reviewer --on-turn "codex=codex exec -"
   ```
 
-### 3. 会議を終了する
-すべての重大な懸念が解消されたら、`--status approved` を付けて手番を終了します。
+### 3. 会議を終了する（全員合意クローズ）
+新しい論点や補足を付け足さずに合意できる状態になったら、各エージェントが `approve` を実行します。全参加者が `approve` した時点で自動的に `status: approved` となり、待機中の他エージェントの監視スクリプトは終了コード `10` で終了します。
 ```bash
-python collab_watch.py pass ./board.md --from reviewer --require-heading --status approved
+python collab_watch.py approve ./board.md --from reviewer --require-heading --wait
 ```
-待機中の他エージェントの監視スクリプトは終了コード `10` で終了します。
+新しい判断・例外・補足を追記する場合は `approve` せず、`pass` で相手へもう 1 ターン回します（`pass` 実行時に `approvals` は自動リセットされます）。
 
 ## テストの実行
 

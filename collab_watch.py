@@ -5,6 +5,7 @@
   init        : 共有ボードファイルをテンプレート形式で新規作成する。
   watch (既定): ボードを監視し、自分の番 (exit 0) または終了状態 (exit 10) で終了する。
   pass        : フロントマターの from/to/round/status を原子的に更新する（--wait で連続監視）。
+  approve     : 自身の合意を記録し、全参加者が合意した時点で自動的に status: approved へ遷移する。
 
 後方互換のため、サブコマンドを省略して `collab_watch.py <board> [options]` でも watch として動作する。
 """
@@ -110,6 +111,7 @@ def init_board(
         "status: in_progress\n"
         "round: 1\n"
         f"participants: {format_list_value(participants)}\n"
+        "approvals: []\n"
         "from: init\n"
         f"to: {format_list_value(participants)}\n"
         "---\n\n"
@@ -119,7 +121,7 @@ def init_board(
         "## 議論ルール（批判的レビュー原則）\n"
         "- 無条件の同意や表面的な肯定を避け、前提の抜け・エッジケース・リスク・代替案を必ず検証する。\n"
         "- 指摘には根拠（ファイル・仕様・実行条件）と具体的な改善案または検証手順を添える。\n"
-        "- 重大な懸念が未解消のまま `status: approved` にしない。\n\n"
+        "- クローズ（`approve` / `status: approved`）するターンでは既存合意の確認と要約のみを許可し、新判断・対象限定・補足を足す場合は必ず `pass` で相手へもう 1 ターン回す。\n\n"
         "## 合意事項（暫定）\n"
         "- （合意した事項をここにまとめる）\n\n"
         "## 議論ログ\n"
@@ -202,7 +204,10 @@ def pass_turn(
         participants = parse_list_value(state.get("participants", ""))
         if participants:
             new_round = current_round + 1
-            new_queue = list(participants)
+            if len(participants) >= 2 and participants[0] == sender_norm:
+                new_queue = participants[1:] + [participants[0]]
+            else:
+                new_queue = list(participants)
 
     updates: dict[str, str] = {
         "from": sender_norm,
@@ -213,6 +218,8 @@ def pass_turn(
         ),
         "round": str(new_round),
     }
+    if "approvals" in state and status_val not in TERMINAL_STATUSES:
+        updates["approvals"] = "[]"
     if new_status:
         updates["status"] = status_val
 
@@ -220,6 +227,80 @@ def pass_turn(
     return {
         "status": status_val,
         "round": str(new_round),
+        "from": sender_norm,
+        "to": format_list_value(new_queue),
+    }
+
+
+def approve_turn(
+    board_path: Path,
+    sender: str,
+    require_heading: bool = False,
+) -> dict[str, str]:
+    """sender の合意を記録する。全参加者が合意したら自動で status: approved に遷移する。"""
+    raw = board_path.read_text(encoding="utf-8")
+    fm_lines, body = split_frontmatter(raw)
+    state = parse_frontmatter_lines(fm_lines)
+
+    sender_norm = sender.strip().lower()
+    target_key = "to" if "to" in state else "turn"
+    queue = parse_list_value(state.get(target_key, ""))
+
+    if not queue or queue[0] != sender_norm:
+        raise RuntimeError(
+            f"Turn mismatch: head of `{target_key}` is {queue[0] if queue else 'empty'}, expected `{sender_norm}`"
+        )
+
+    try:
+        current_round = int(state.get("round", "1"))
+    except ValueError:
+        current_round = 1
+
+    if require_heading:
+        expected_heading = f"### Round {current_round} — {sender_norm}"
+        if expected_heading.lower() not in body.lower():
+            raise RuntimeError(f"Missing expected heading: `{expected_heading}`")
+
+    participants = parse_list_value(state.get("participants", ""))
+    approvals = parse_list_value(state.get("approvals", ""))
+    if sender_norm not in approvals:
+        approvals.append(sender_norm)
+
+    all_approved = bool(participants) and all(p in approvals for p in participants)
+    new_queue = queue[1:]
+    new_round = current_round
+
+    if all_approved:
+        status_val = "approved"
+        new_queue = []
+    else:
+        status_val = state.get("status", "in_progress").strip().lower()
+        if not new_queue and participants:
+            new_round = current_round + 1
+            unapproved = [p for p in participants if p not in approvals]
+            if unapproved:
+                new_queue = unapproved
+            elif len(participants) >= 2 and participants[0] == sender_norm:
+                new_queue = participants[1:] + [participants[0]]
+            else:
+                new_queue = list(participants)
+
+    updates: dict[str, str] = {
+        "status": status_val,
+        "round": str(new_round),
+        "approvals": format_list_value(approvals),
+        "from": sender_norm,
+        target_key: (
+            format_list_value(new_queue)
+            if target_key == "to"
+            else (new_queue[0] if new_queue else "")
+        ),
+    }
+    update_frontmatter_and_body(board_path, updates)
+    return {
+        "status": status_val,
+        "round": str(new_round),
+        "approvals": format_list_value(approvals),
         "from": sender_norm,
         "to": format_list_value(new_queue),
     }
@@ -420,7 +501,7 @@ def build_watch_parser(subparser: argparse.ArgumentParser) -> None:
 
 def main() -> int:
     argv = sys.argv[1:]
-    if argv and argv[0] not in {"init", "watch", "pass", "-h", "--help"}:
+    if argv and argv[0] not in {"init", "watch", "pass", "approve", "-h", "--help"}:
         argv = ["watch", *argv]
 
     parser = argparse.ArgumentParser(
@@ -467,6 +548,27 @@ def main() -> int:
     pass_parser.add_argument("--max-rounds", type=int, default=20)
     pass_parser.add_argument("--on-turn", action="append", default=[])
 
+    approve_parser = subparsers.add_parser(
+        "approve",
+        help="Record approval; auto-closes to `approved` once all participants approve.",
+    )
+    approve_parser.add_argument("board", type=Path, help="Path to the shared Markdown board.")
+    approve_parser.add_argument("--from", dest="sender", required=True, help="Current agent name.")
+    approve_parser.add_argument(
+        "--require-heading",
+        action="store_true",
+        help="Fail if `### Round N — <from>` is missing in body.",
+    )
+    approve_parser.add_argument(
+        "--wait",
+        action="store_true",
+        help="Wait for next turn or terminal approval if not all participants have approved yet.",
+    )
+    approve_parser.add_argument("--interval", type=float, default=1.0)
+    approve_parser.add_argument("--timeout", type=float, default=1800.0)
+    approve_parser.add_argument("--max-rounds", type=int, default=20)
+    approve_parser.add_argument("--on-turn", action="append", default=[])
+
     args = parser.parse_args(argv)
     board_path: Path = args.board.resolve()
 
@@ -502,6 +604,22 @@ def main() -> int:
             f"from={result['from']} to={result['to']}",
             flush=True,
         )
+        if not args.wait:
+            return 0
+        my_agent = args.sender.strip().lower()
+    elif args.command == "approve":
+        result = approve_turn(
+            board_path=board_path,
+            sender=args.sender,
+            require_heading=args.require_heading,
+        )
+        print(
+            f"[collab_watch] approved: status={result['status']} round={result['round']} "
+            f"approvals={result['approvals']} from={result['from']} to={result['to']}",
+            flush=True,
+        )
+        if result["status"] in TERMINAL_STATUSES:
+            return EXIT_TERMINAL
         if not args.wait:
             return 0
         my_agent = args.sender.strip().lower()
