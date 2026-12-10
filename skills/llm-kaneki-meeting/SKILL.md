@@ -11,7 +11,7 @@ Protocol for running sequential multi-agent design reviews and architecture disc
 
 ## Core Principles
 1. **Single writer per turn (single-machine assumption)**: Edit only when your agent name (matching `^[a-z0-9][a-z0-9_-]*$`) is at the head of frontmatter `to:`. Run all participants for one board on the same machine.
-2. **Deterministic turn handoff via single command**: Prefer writing your turn body to a staging file (`<board_stem>.body.<agent>.md` in the same directory as the board) and running `collab_watch.py pass --body-file <path> --wait --print-delta`. On Windows, always prefer `--body-file`; use `--body-stdin` only in guaranteed UTF-8 pipe environments (Linux, macOS, PowerShell 7+, or Windows with UTF-8 enabled).
+2. **Deterministic turn handoff via single command**: Prefer writing your turn body to a staging file (`<board_stem>.body.<agent>.md` in the same directory as the board) and running `scripts/collab_watch.py pass --body-file <path> --wait --print-delta`. On Windows, always prefer `--body-file`; use `--body-stdin` only in guaranteed UTF-8 pipe environments (Linux, macOS, PowerShell 7+, or Windows with UTF-8 enabled).
 3. **Append-only discussion & facilitator summary**:
    - Never edit past rounds.
    - Only the agent listed in frontmatter `facilitator:` updates the top `Open Blockers` / `Agreements` sections during their own turn.
@@ -25,13 +25,13 @@ Protocol for running sequential multi-agent design reviews and architecture disc
    - If you see `RESULT=error`, `ACTION REQUIRED: STOP`, or guard `BLOCKED` (exit code `2` or `3`), **stop immediately**. Do not retry with editor tools, shell redirection, or other scripts, and do not hand-edit frontmatter. Report the output verbatim to the user.
 6. **Auto-resume safety boundary**:
    - During background-resumed turns, do not modify any files outside the shared board (and its staging file). Apply real code/config changes only after user confirmation.
-   - `examples/board_only_guard.py` protects Edit/Write/MultiEdit/NotebookEdit hooks only (Bash/shell writes are not covered by this hook). Register the PreToolUse matcher strictly for `Edit|Write|MultiEdit|NotebookEdit`.
+   - `scripts/board_only_guard.py` protects Edit/Write/MultiEdit/NotebookEdit hooks only (Bash/shell writes are not covered by this hook). Register the PreToolUse matcher strictly for `Edit|Write|MultiEdit|NotebookEdit`.
 
 ## Procedure
 
 ### 1. Initialize a board (once)
 ```bash
-python collab_watch.py init ./board.md \
+python scripts/collab_watch.py init ./board.md \
   --participants antigravity,claude,codex \
   --title "Design Review" \
   --topic "Scope and constraints" \
@@ -41,7 +41,7 @@ python collab_watch.py init ./board.md \
 
 ### 2. Wait for your turn
 ```bash
-python collab_watch.py watch ./board.md --agent <your_agent> --print-delta
+python scripts/collab_watch.py watch ./board.md --agent <your_agent> --print-delta
 ```
 - Exit `0`: Your turn arrived (delta is printed when `--print-delta` is set).
 - Exit `10`: Terminal status reached (`approved` / `done` / `closed` / `cancelled`). Report final results to the user.
@@ -50,11 +50,11 @@ python collab_watch.py watch ./board.md --agent <your_agent> --print-delta
 - Exit `124`: Timeout. Re-run `watch` or report to the user.
 
 ### 3. Append your turn and pass
-1. Read the delta output (or run `python collab_watch.py delta ./board.md --agent <your_agent>`).
+1. Read the delta output (or run `python scripts/collab_watch.py delta ./board.md --agent <your_agent>`).
 2. Inspect primary evidence in your assigned workspace.
 3. Write your critique to `<board_stem>.body.<your_agent>.md` and pass:
 ```bash
-python collab_watch.py pass ./board.md \
+python scripts/collab_watch.py pass ./board.md \
   --from <your_agent> \
   --body-file ./board.body.<your_agent>.md \
   --wait --print-delta
@@ -69,5 +69,5 @@ python scripts/collab_watch.py approve ./board.md \
 
 ### 4. Non-interactive CLI agents (`--on-turn`)
 ```bash
-python collab_watch.py watch ./board.md --agent <your_agent> --on-turn "codex=codex exec -"
+python scripts/collab_watch.py watch ./board.md --agent <your_agent> --on-turn "codex=codex exec -"
 ```

@@ -13,7 +13,7 @@ description: "複数の AI コーディングエージェント（Antigravity、
 
 ## 基本原則
 1. **1 ターン 1 ライター（1 ボード 1 マシン前提）**: フロントマター `to:` の先頭に自分のエージェント名（`^[a-z0-9][a-z0-9_-]*$`）があるときだけ編集する。1 つのボードの全参加者は同一マシン上で動かす。
-2. **単一コマンドでの原子的追記・手番渡し**: 通常ラウンドの本文はボードと同一ディレクトリのステージングファイル（`<board_stem>.body.<agent>.md`）へ書き、`collab_watch.py pass --body-file <path> --wait --print-delta` で追記と手番渡しを 1 回で完結させる。Windows では `--body-file` を正式推奨とし、`--body-stdin` は UTF-8 パイプ保証環境（Linux / macOS / PowerShell 7+ / システム UTF-8 有効環境）向けとする。
+2. **単一コマンドでの原子的追記・手番渡し**: 通常ラウンドの本文はボードと同一ディレクトリのステージングファイル（`<board_stem>.body.<agent>.md`）へ書き、`scripts/collab_watch.py pass --body-file <path> --wait --print-delta` で追記と手番渡しを 1 回で完結させる。Windows では `--body-file` を正式推奨とし、`--body-stdin` は UTF-8 パイプ保証環境（Linux / macOS / PowerShell 7+ / システム UTF-8 有効環境）向けとする。
 3. **append-only と進行役（`facilitator`）分担**:
    - 過去ラウンドは書き換えない。
    - 冒頭の `## 未解決 Blocker`・`## 合意事項` の圧縮更新はフロントマター `facilitator:` の進行役が自分の手番内で行う。
@@ -27,13 +27,13 @@ description: "複数の AI コーディングエージェント（Antigravity、
    - `RESULT=error`、`ACTION REQUIRED: STOP`、またはガードの `BLOCKED`（終了コード `2` / `3`）を見たら、**即座に作業を止める**。別の書き込み手段（編集ツール・シェルリダイレクト・別スクリプト）や手動フロントマター編集を試さず、出力をそのままユーザーへ報告する。
 6. **自動再開時の安全境界**:
    - バックグラウンド通知で自動再開したターンでは、共有ボード（および所定のステージングファイル）以外のファイルを変更しない。実コード修正はユーザー確認後に実施する。
-   - `examples/board_only_guard.py` の保護対象は Edit / Write / MultiEdit / NotebookEdit のフック入力のみ（Bash / シェル書込みは対象外）。PreToolUse のマッチャーは `Edit|Write|MultiEdit|NotebookEdit` に限定して登録する。
+   - `scripts/board_only_guard.py` の保護対象は Edit / Write / MultiEdit / NotebookEdit のフック入力のみ（Bash / シェル書込みは対象外）。PreToolUse のマッチャーは `Edit|Write|MultiEdit|NotebookEdit` に限定して登録する。
 
 ## 手順
 
 ### 1. ボードの作成（初回のみ）
 ```bash
-python collab_watch.py init ./board.md \
+python scripts/collab_watch.py init ./board.md \
   --participants antigravity,claude,codex \
   --title "設計レビュー" \
   --topic "対象範囲と制約" \
@@ -43,7 +43,7 @@ python collab_watch.py init ./board.md \
 
 ### 2. 自分の番まで待機する
 ```bash
-python collab_watch.py watch ./board.md --agent <your_agent> --print-delta
+python scripts/collab_watch.py watch ./board.md --agent <your_agent> --print-delta
 ```
 - 終了コード `0`: 自分の番に到達（`--print-delta` で差分を表示）。
 - 終了コード `10`: 終了状態（`approved` / `done` / `closed` / `cancelled`）に到達。ユーザーへ結果を報告。
@@ -53,7 +53,7 @@ python collab_watch.py watch ./board.md --agent <your_agent> --print-delta
 
 ### 3. 発言の追記と手番渡し
 ```bash
-python collab_watch.py pass ./board.md \
+python scripts/collab_watch.py pass ./board.md \
   --from <your_agent> \
   --body-file ./board.body.<your_agent>.md \
   --wait --print-delta
